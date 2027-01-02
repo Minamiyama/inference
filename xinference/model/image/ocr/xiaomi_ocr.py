@@ -34,7 +34,7 @@ class XiaomiOCRModel(OCRModel):
         "format, formulas in the document should be represented using LATEX format, and the "
         "parsing should be organized according to the reading order."
     )
-    NON_GENERATION_KWARGS = (
+    NON_GENERATION_KWARGS: tuple[str, ...] = (
         "request_id",
         "model_size",
         "test_compress",

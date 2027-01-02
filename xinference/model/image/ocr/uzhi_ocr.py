@@ -169,18 +169,6 @@ LUMA_TASK_PROMPTS: Dict[str, str] = {
         "code fences. Properly escape quotes, backslashes, and other special characters "
         "inside text."
     ),
-    "crosspage_table": (
-        "Find and reconstruct every table whose content continues across two or more "
-        "consecutive input pages.\n\n"
-        "Return only one JSON array. Each cross-page table is one object with exactly "
-        "these fields: source_pages and html. source_pages contains the input-local "
-        "1-based pages of that table. html contains one complete HTML "
-        "<table>...</table>.\n\n"
-        'If no cross-page table exists, return [{"source_pages":[],"html":"No '
-        'cross-page table exists between these pages."}]. Preserve figures inside '
-        'cross-page tables as <img src="page_N/images/bbox_left_top_right_bottom.jpg" '
-        "/>; page_N is 1-based. Return no explanation or code fence."
-    ),
 }
 
 PRISM_TASK_PROMPTS: Dict[str, str] = {
@@ -227,7 +215,10 @@ class UzhiOCRLumaModel(OvisOCR3Model):
 
     MODEL_NAMES = UZHI_OCR_LUMA_MODEL_NAMES
     TASK_PROMPTS = LUMA_TASK_PROMPTS
-    NON_GENERATION_KWARGS = OvisOCR3Model.NON_GENERATION_KWARGS + ("task",)
+    UNSUPPORTED_TASKS = frozenset({"crosspage_table"})
+    NON_GENERATION_KWARGS: tuple[str, ...] = OvisOCR3Model.NON_GENERATION_KWARGS + (
+        "task",
+    )
     _WEB_UI_MARKDOWN_PREFIX = "Convert this document to clean markdown format."
     _WEB_UI_GROUNDING_PREFIX = "<|grounding|>"
 
@@ -257,6 +248,11 @@ class UzhiOCRLumaModel(OvisOCR3Model):
         return prompt
 
     def _load_task_prompt(self, task: str) -> str:
+        if task in self.UNSUPPORTED_TASKS:
+            raise InvalidModelRequestError(
+                f"Uzhi-OCR-Luma task {task!r} requires joint multi-page inference, "
+                "which is not supported by single-page OCR."
+            )
         if self._model_path:
             prompt_file = Path(self._model_path) / "prompts" / f"{task}.txt"
             if prompt_file.is_file():
@@ -307,7 +303,7 @@ class UzhiOCRPrismModel(NaviDCOCRModel):
         r"^visual\.": "model.visual.",
         r"^model\.(?!language_model\.|visual\.)": "model.language_model.",
     }
-    NON_GENERATION_KWARGS = NaviDCOCRModel.NON_GENERATION_KWARGS + (
+    NON_GENERATION_KWARGS: tuple[str, ...] = NaviDCOCRModel.NON_GENERATION_KWARGS + (
         "task",
         "filter_imgtags",
     )

@@ -50,7 +50,7 @@ class NaviDCOCRModel(OCRModel):
             "and maintain the document structure."
         ): DEFAULT_LAYOUT_PROMPT,
     }
-    NON_GENERATION_KWARGS = (
+    NON_GENERATION_KWARGS: tuple[str, ...] = (
         "model_size",
         "test_compress",
         "save_results",

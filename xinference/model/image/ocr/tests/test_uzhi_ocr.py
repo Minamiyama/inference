@@ -233,6 +233,28 @@ def test_luma_grounding_prompt_and_task_resolution(tmp_path):
         model_no_dir._resolve_prompt(123, {})  # type: ignore[arg-type]
 
 
+@pytest.mark.parametrize("cls", LUMA_ENGINES.values())
+@pytest.mark.parametrize("with_disk_prompt", [False, True])
+@pytest.mark.parametrize("task_value", ["crosspage_table", "CROSSPAGE_TABLE.txt"])
+def test_luma_rejects_crosspage_table_before_loading(
+    tmp_path, monkeypatch, cls, with_disk_prompt, task_value
+):
+    assert "crosspage_table" not in LUMA_TASK_PROMPTS
+    if with_disk_prompt:
+        prompts_dir = tmp_path / "prompts"
+        prompts_dir.mkdir(exist_ok=True)
+        (prompts_dir / "crosspage_table.txt").write_text("Cross-page prompt\n")
+
+    model = cls("luma-test", str(tmp_path))
+    monkeypatch.setattr(model, "load", lambda: pytest.fail("Unexpected model load"))
+    try:
+        with pytest.raises(InvalidModelRequestError, match="multi-page"):
+            model.ocr(Image.new("RGB", (8, 8)), task=task_value)
+    finally:
+        if cls is not UzhiOCRLumaModel:
+            model.stop()
+
+
 def test_prism_task_resolution():
     model = UzhiOCRPrismModel("prism-test")
     assert model._resolve_prompt(None, {}) == UzhiOCRPrismModel.DEFAULT_PROMPT
