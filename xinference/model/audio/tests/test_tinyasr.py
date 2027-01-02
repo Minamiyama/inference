@@ -711,3 +711,191 @@ def test_tinyasr_realtime_session_streaming_and_auto_switch(monkeypatch, tmp_pat
             _FakeRealtimeRuntime(),
         )
     model.stop()
+
+
+def test_tinyasr_default_language_validated_against_allowed_languages(
+    monkeypatch, tmp_path
+):
+    models_dir = tmp_path / "models"
+    _write_gz(models_dir / "silero_vad.onnx.gz", b"vad")
+    _write_gz(models_dir / "tinylid.bin.gz", b"lid")
+    _write_gz(
+        models_dir / "en-ru-uk.tzf.gz", _make_tzf_bytes(b"TZF7", ["en", "ru", "uk"])
+    )
+    _write_gz(
+        models_dir / "zh.tzf.gz", _make_tzf_bytes(b"TZF7", ["zh-Hans", "zh-Hant"])
+    )
+
+    spec = match_audio("TinyASR", download_hub="modelscope")
+
+    # Conflicting default_language disabled by `languages` must fail fast at load time
+    # and clean up any native handles opened during load.
+    conflict_lib = _FakeLibrary(api_version=11)
+    monkeypatch.setattr(tinyasr, "load_tinyasr_library", lambda **kwargs: conflict_lib)
+    conflicting = TinyASRModel(
+        "tinyasr-conflict",
+        str(tmp_path),
+        spec,
+        languages=["en"],
+        default_language="zh",
+        unpacked_cache_dir=str(tmp_path / "unpacked"),
+    )
+    with pytest.raises(ValueError, match="conflicts with configured languages"):
+        conflicting.load()
+    assert conflicting._lib is None
+    assert all(h.closed for h in conflict_lib.lid_handles)
+
+    # An alias (`zh-CN` / `Chinese`) resolving to an allowed canonical language succeeds.
+    alias_lib = _FakeLibrary(api_version=11)
+    monkeypatch.setattr(tinyasr, "load_tinyasr_library", lambda **kwargs: alias_lib)
+    aliased = TinyASRModel(
+        "tinyasr-alias",
+        str(tmp_path),
+        spec,
+        languages=["zh"],
+        default_language="zh-CN",
+        unpacked_cache_dir=str(tmp_path / "unpacked"),
+        realtime=True,
+    )
+    aliased.load()
+    assert aliased._default_language == "zh-Hans"
+    detected = aliased._detect_language(np.zeros(16000, dtype=np.float32))
+    assert detected is not None and detected[0] == "zh-Hans"
+    session = aliased.create_realtime_session(
+        {
+            "task": "audio.transcription",
+            "input": {
+                "audio": {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1}
+            },
+            "parameters": {"language": "auto"},
+        },
+        _FakeRealtimeRuntime(),
+    )
+    assert session._language == "zh-Hans"
+    aliased.stop()
+
+
+def test_tinyasr_realtime_skips_late_switch_past_60s_and_preserves_tail_words(
+    monkeypatch, tmp_path
+):
+    models_dir = tmp_path / "models"
+    _write_gz(models_dir / "silero_vad.onnx.gz", b"vad")
+    _write_gz(models_dir / "tinylid.bin.gz", b"lid")
+    _write_gz(
+        models_dir / "en-ru-uk.tzf.gz", _make_tzf_bytes(b"TZF7", ["en", "ru", "uk"])
+    )
+    _write_gz(
+        models_dir / "zh.tzf.gz", _make_tzf_bytes(b"TZF7", ["zh-Hans", "zh-Hant"])
+    )
+
+    session_pushed: Dict[int, int] = {}
+
+    class _TrackingSession(_FakeSession):
+        def push(self, samples: np.ndarray) -> List[Dict[str, Any]]:
+            before = self.pushed_samples
+            self.pushed_samples += int(samples.size)
+            session_pushed[id(self)] = self.pushed_samples
+            if self.language == "zh-Hans":
+                return [
+                    {
+                        "type": "commit",
+                        "words": [
+                            {"text": "中文切换", "start": 0.1, "end": 0.5, "join": True}
+                        ],
+                    }
+                ]
+            events: List[Dict[str, Any]] = []
+            if before == 0:
+                events.append(
+                    {
+                        "type": "commit",
+                        "words": [{"text": "opening", "start": 0.2, "end": 0.6}],
+                    }
+                )
+            if before <= 60 * 16000 < self.pushed_samples:
+                events.append(
+                    {
+                        "type": "commit",
+                        "words": [
+                            {"text": "post-sixty-tail.", "start": 61.0, "end": 62.5}
+                        ],
+                    }
+                )
+            return events
+
+        def finish(self) -> List[Dict[str, Any]]:
+            return []
+
+    class _TrackingPack(_FakePack):
+        def open_session(self, language, beam=0, low_cpu=False, context=None):
+            sess = _TrackingSession(language, self._events_fn)
+            self.sessions.append(sess)
+            return sess
+
+    class _TrackingLibrary(_FakeLibrary):
+        def load_pack(self, asr_path, vad_path, para_path=None, threads=1):
+            self.loaded_packs.append((asr_path, vad_path, para_path, threads))
+            pack = _TrackingPack(asr_path, self._transcribe_fn, self._events_fn)
+            self.pack_handles.append(pack)
+            return pack
+
+    # Confidence 0.50 stays below interim thresholds (>=0.60) but above final (0.40).
+    fake_lib = _TrackingLibrary(
+        api_version=11,
+        detect_fn=lambda samples, candidates: ("zh-Hans", 0.50),
+    )
+    monkeypatch.setattr(tinyasr, "load_tinyasr_library", lambda **kwargs: fake_lib)
+
+    spec = match_audio("TinyASR", download_hub="modelscope")
+    model = TinyASRModel(
+        "tinyasr-long-rt",
+        str(tmp_path),
+        spec,
+        unpacked_cache_dir=str(tmp_path / "unpacked"),
+        realtime=True,
+    )
+    model.load()
+
+    config = {
+        "task": "audio.transcription",
+        "input": {
+            "audio": {"encoding": "pcm_s16le", "sample_rate": 16000, "channels": 1}
+        },
+        "parameters": {"language": "auto"},
+    }
+
+    async def _run_frames(frame_seconds: int, count: int):
+        runtime = _FakeRealtimeRuntime(max_duration=120.0)
+        session = model.create_realtime_session(config, runtime)
+        chunk = np.zeros(frame_seconds * 16000, dtype="<i2").tobytes()
+        for _ in range(count):
+            await session.receive_input(chunk)
+        await session.finish_input()
+        emitted = [item async for item in session.iter_outputs()]
+        obs = session.observations()
+        await session.close("done")
+        return emitted, obs
+
+    # 13 frames x 5s = 65s (1,040,000 samples): must NOT reset and drop post-60s audio.
+    outputs_65s, obs_65s = asyncio.run(_run_frames(frame_seconds=5, count=13))
+    final_65s = outputs_65s[-1]
+    assert final_65s["is_final"] is True
+    assert final_65s["language"] == "en"
+    assert obs_65s["processed_samples"] == 65 * 16000
+    assert "opening" in final_65s["text"]
+    assert "post-sixty-tail." in final_65s["text"]
+    assert len(fake_lib.pack_handles) == 1
+    assert len(fake_lib.pack_handles[0].sessions) == 1
+    assert fake_lib.pack_handles[0].sessions[0].pushed_samples == 65 * 16000
+
+    # Within <= 60s (6 frames x 5s = 30s), history covers all samples so final switch works.
+    outputs_30s, obs_30s = asyncio.run(_run_frames(frame_seconds=5, count=6))
+    final_30s = outputs_30s[-1]
+    assert final_30s["is_final"] is True
+    assert final_30s["language"] == "zh-Hans"
+    assert obs_30s["processed_samples"] == 30 * 16000
+    assert "中文切换" in final_30s["text"]
+    zh_pack = next(p for p in fake_lib.pack_handles if p.pack_path.name == "zh.tzf")
+    assert zh_pack.sessions[-1].pushed_samples == 30 * 16000
+
+    model.stop()

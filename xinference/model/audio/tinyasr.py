@@ -280,79 +280,99 @@ class TinyASRModel:
             return
         self._get_pack_lock()
         self._get_lid_lock()
-        self._lib = load_tinyasr_library(
-            library_path=self._library_path,
-            model_path=self._model_path,
-            auto_build=self._auto_build,
-        )
-        self._catalog = resolve_local_catalog(self._model_path, self._lib.api_version)
-        unpacked_dir = self._get_unpacked_dir()
-        self._vad_unpacked = ensure_unpacked(self._catalog.vad_path, unpacked_dir)
+        try:
+            self._lib = load_tinyasr_library(
+                library_path=self._library_path,
+                model_path=self._model_path,
+                auto_build=self._auto_build,
+            )
+            self._catalog = resolve_local_catalog(
+                self._model_path, self._lib.api_version
+            )
+            unpacked_dir = self._get_unpacked_dir()
+            self._vad_unpacked = ensure_unpacked(self._catalog.vad_path, unpacked_dir)
 
-        if self._enable_paragraphing and self._catalog.para_path is not None:
-            self._para_unpacked = ensure_unpacked(self._catalog.para_path, unpacked_dir)
-        else:
-            self._para_unpacked = None
+            if self._enable_paragraphing and self._catalog.para_path is not None:
+                self._para_unpacked = ensure_unpacked(
+                    self._catalog.para_path, unpacked_dir
+                )
+            else:
+                self._para_unpacked = None
 
-        if self._catalog.lid_path is not None:
-            lid_bytes = read_model_bytes(self._catalog.lid_path)
-            vad_bytes = self._vad_unpacked.read_bytes()
-            self._lid = self._lib.load_lid(
-                lid_bytes, vad_bytes=vad_bytes, threads=self._threads
+            if self._catalog.lid_path is not None:
+                lid_bytes = read_model_bytes(self._catalog.lid_path)
+                vad_bytes = self._vad_unpacked.read_bytes()
+                self._lid = self._lib.load_lid(
+                    lid_bytes, vad_bytes=vad_bytes, threads=self._threads
+                )
+
+            if self._configured_languages is not None:
+                allowed: List[str] = []
+                for code in self._configured_languages:
+                    resolved = self._catalog.resolve_language(code)
+                    if resolved is None:
+                        raise ValueError(
+                            f"Configured TinyASR language {code!r} is not available in "
+                            f"{self._model_path}."
+                        )
+                    if resolved[0] not in allowed:
+                        allowed.append(resolved[0])
+                self._allowed_canonical_languages = tuple(allowed)
+            else:
+                self._allowed_canonical_languages = self._catalog.canonical_languages
+
+            if self._configured_default_language:
+                resolved_default = self._catalog.resolve_language(
+                    self._configured_default_language
+                )
+                if resolved_default is None:
+                    raise ValueError(
+                        f"Configured default_language "
+                        f"{self._configured_default_language!r} "
+                        f"is not available in {self._model_path}."
+                    )
+                if (
+                    self._configured_languages is not None
+                    and resolved_default[0] not in self._allowed_canonical_languages
+                ):
+                    raise ValueError(
+                        f"Configured default_language "
+                        f"{self._configured_default_language!r} "
+                        f"(resolved to {resolved_default[0]!r}) conflicts with "
+                        f"configured languages "
+                        f"{list(self._allowed_canonical_languages)}."
+                    )
+                self._default_language = resolved_default[0]
+            else:
+                en_resolved = self._catalog.resolve_language("en")
+                if (
+                    en_resolved is not None
+                    and en_resolved[0] in self._allowed_canonical_languages
+                ):
+                    self._default_language = en_resolved[0]
+                else:
+                    self._default_language = self._allowed_canonical_languages[0]
+
+            self._lid_candidates = self._catalog.build_lid_candidates(
+                self._allowed_canonical_languages
+                if self._configured_languages is not None
+                else None
             )
 
-        if self._configured_languages is not None:
-            allowed: List[str] = []
-            for code in self._configured_languages:
+            # Preload at least the default language pack (or user-requested packs) to verify
+            # native runtime + unpacked model files eagerly during startup.
+            preload = self._configured_preload_languages or [self._default_language]
+            for code in preload[: self._max_loaded_packs]:
                 resolved = self._catalog.resolve_language(code)
                 if resolved is None:
                     raise ValueError(
-                        f"Configured TinyASR language {code!r} is not available in "
+                        f"Configured preload language {code!r} is not available in "
                         f"{self._model_path}."
                     )
-                if resolved[0] not in allowed:
-                    allowed.append(resolved[0])
-            self._allowed_canonical_languages = tuple(allowed)
-        else:
-            self._allowed_canonical_languages = self._catalog.canonical_languages
-
-        if self._configured_default_language:
-            resolved_default = self._catalog.resolve_language(
-                self._configured_default_language
-            )
-            if resolved_default is None:
-                raise ValueError(
-                    f"Configured default_language {self._configured_default_language!r} "
-                    f"is not available in {self._model_path}."
-                )
-            self._default_language = resolved_default[0]
-        else:
-            en_resolved = self._catalog.resolve_language("en")
-            if (
-                en_resolved is not None
-                and en_resolved[0] in self._allowed_canonical_languages
-            ):
-                self._default_language = en_resolved[0]
-            else:
-                self._default_language = self._allowed_canonical_languages[0]
-
-        self._lid_candidates = self._catalog.build_lid_candidates(
-            self._allowed_canonical_languages
-            if self._configured_languages is not None
-            else None
-        )
-
-        # Preload at least the default language pack (or user-requested packs) to verify
-        # native runtime + unpacked model files eagerly during startup.
-        preload = self._configured_preload_languages or [self._default_language]
-        for code in preload[: self._max_loaded_packs]:
-            resolved = self._catalog.resolve_language(code)
-            if resolved is None:
-                raise ValueError(
-                    f"Configured preload language {code!r} is not available in "
-                    f"{self._model_path}."
-                )
-            self._get_or_load_pack(resolved[1])
+                self._get_or_load_pack(resolved[1])
+        except BaseException:
+            self.stop()
+            raise
 
         logger.info(
             "Loaded TinyASR (API v%d, %d language variants, lid=%s, para=%s, default=%s)",
@@ -451,7 +471,10 @@ class TinyASRModel:
 
         detected_code, prob = detected
         resolved = self._catalog.resolve_language(detected_code)
-        if resolved is None:
+        if resolved is None or (
+            self._configured_languages is not None
+            and resolved[0] not in self._allowed_canonical_languages
+        ):
             resolved = self._catalog.resolve_language(self._default_language)
             assert resolved is not None
         return resolved[0], resolved[1], prob
@@ -739,7 +762,11 @@ class TinyASRRealtimeSession(RealtimeSession):
         return changed
 
     def _maybe_switch_language(self, final: bool) -> bool:
-        if not self._auto_detect or self._audio_history.size == 0:
+        if (
+            not self._auto_detect
+            or self._audio_history.size == 0
+            or self._audio_history.size != self._total_samples
+        ):
             return False
 
         seconds = self._audio_history.size / SAMPLE_RATE
@@ -807,11 +834,15 @@ class TinyASRRealtimeSession(RealtimeSession):
                 raise RealtimeError(
                     "duration_exceeded", "Maximum audio duration exceeded"
                 )
-            if self._auto_detect and self._audio_history.size < _LID_MAX_SAMPLES:
-                keep = min(samples.size, _LID_MAX_SAMPLES - self._audio_history.size)
-                self._audio_history = np.concatenate(
-                    (self._audio_history, samples[:keep])
-                )
+            if self._auto_detect:
+                if self._total_samples <= _LID_MAX_SAMPLES:
+                    self._audio_history = np.concatenate((self._audio_history, samples))
+                else:
+                    # History no longer covers all processed samples; disable
+                    # further language switching so a late reset cannot drop
+                    # audio beyond _LID_MAX_SAMPLES.
+                    self._auto_detect = False
+                    self._audio_history = np.empty(0, dtype=np.float32)
             if self._apply_events(self._session.push(samples)):
                 changed = True
             if self._maybe_switch_language(final=False):
