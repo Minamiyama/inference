@@ -220,3 +220,35 @@ def test_sglang_rejects_incomplete_checkpoint_and_invalid_options(
         model.speech("hello", response_format="pcm", stream=True, language="en")
     with pytest.raises(InvalidModelRequestError, match="top_p must be positive"):
         model.speech("hello", response_format="pcm", stream=True, top_p=0)
+
+
+@pytest.mark.parametrize("role", ["system", "developer"])
+@pytest.mark.parametrize("stream", [False, True])
+def test_sglang_chat_rejects_system_and_developer_roles(sglang_model, role, stream):
+    soundfile = pytest.importorskip("soundfile")
+    model, events = sglang_model
+    model.load()
+    events.clear()
+
+    buf = io.BytesIO()
+    soundfile.write(buf, np.zeros(441, dtype=np.float32), 44100, format="WAV")
+    b64 = base64.b64encode(buf.getvalue()).decode("ascii")
+
+    with pytest.raises(InvalidModelRequestError, match=role):
+        model.chat(
+            [
+                {"role": role, "content": "Answer in French."},
+                {
+                    "role": "user",
+                    "content": [
+                        {
+                            "type": "input_audio",
+                            "input_audio": {"data": b64, "format": "wav"},
+                        },
+                        {"type": "text", "text": "What is spoken?"},
+                    ],
+                },
+            ],
+            {"stream": stream},
+        )
+    assert not events

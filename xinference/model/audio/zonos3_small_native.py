@@ -507,7 +507,11 @@ class NativeZonos3SmallModel(Zonos3SmallModel):
         data: Dict[str, Any] = {
             "language": target_language,
             "response_format": "json",
+            "temperature": str(temperature),
         }
+        for key in ("seed", "max_new_tokens", "top_k", "top_p"):
+            if key in options:
+                data[key] = str(options[key])
         with audio_path.open("rb") as fh:
             response = client.post(
                 "/v1/audio/translations",

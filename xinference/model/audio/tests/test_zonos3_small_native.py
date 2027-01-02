@@ -326,6 +326,126 @@ HTTPServer(('127.0.0.1', int(sys.argv[1])), Handler).serve_forever()
     assert "ref_audio" in speech_body
 
 
+def test_native_translate_forwards_sampling_fields(native_snapshot):
+    from email.parser import BytesParser
+    from email.policy import default as email_default_policy
+
+    captured = {}
+
+    def handle(request):
+        assert request.url.path == "/v1/audio/translations"
+        raw = (
+            f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode("utf-8")
+            + request.content
+        )
+        msg = BytesParser(policy=email_default_policy).parsebytes(raw)
+        fields = {}
+        for part in msg.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            if name == "file":
+                captured["file_bytes"] = part.get_payload(decode=True)
+            elif name is not None:
+                fields[name] = part.get_content()
+        captured["fields"] = fields
+        return httpx.Response(200, json={"text": "bonjour"})
+
+    model = NativeZonos3SmallModel(
+        "uid", str(native_snapshot), SimpleNamespace(quantization="q8")
+    )
+    wav = _make_wav_bytes(441)
+    with httpx.Client(
+        base_url="http://127.0.0.1", transport=httpx.MockTransport(handle)
+    ) as model._client:
+        res = model.translations(
+            wav,
+            language="fr",
+            temperature=0.7,
+            seed=123,
+            max_new_tokens=4,
+            top_k=5,
+            top_p=0.8,
+        )
+    assert res == {"text": "bonjour"}
+    assert captured["fields"] == {
+        "language": "French",
+        "response_format": "json",
+        "temperature": "0.7",
+        "seed": "123",
+        "max_new_tokens": "4",
+        "top_k": "5",
+        "top_p": "0.8",
+    }
+    assert captured["file_bytes"][:4] == b"RIFF"
+
+
+def test_native_chat_stream_is_lazy_and_early_close_stops_upstream(native_snapshot):
+    class LazySSE(httpx.SyncByteStream):
+        def __init__(self):
+            self.allow_second = False
+            self.yielded = []
+            self.closed = False
+
+        def __iter__(self):
+            self.yielded.append("A")
+            yield b'data: {"choices":[{"delta":{"content":"A"}}]}\n\n'
+            assert self.allow_second, "second SSE chunk consumed before first was read"
+            self.yielded.append("B")
+            yield b'data: {"choices":[{"delta":{"content":"B"}}]}\n\n'
+            yield b"data: [DONE]\n\n"
+
+        def close(self):
+            self.closed = True
+
+    wav = _make_wav_bytes(441)
+    b64 = base64.b64encode(wav).decode("ascii")
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_audio", "input_audio": {"data": b64, "format": "wav"}},
+                {"type": "text", "text": "What do you hear?"},
+            ],
+        }
+    ]
+    model = NativeZonos3SmallModel(
+        "uid", str(native_snapshot), SimpleNamespace(quantization="q8")
+    )
+
+    sse = LazySSE()
+
+    def handle(_request):
+        return httpx.Response(200, stream=sse)
+
+    with httpx.Client(
+        base_url="http://127.0.0.1", transport=httpx.MockTransport(handle)
+    ) as model._client:
+        stream = model.chat(messages, {"stream": True})
+        assert sse.yielded == []
+        first = next(stream)
+        assert first["choices"][0]["delta"] == {"role": "assistant", "content": "A"}
+        assert sse.yielded == ["A"]
+        assert not sse.closed
+        stream.close()
+        assert sse.closed
+        assert sse.yielded == ["A"]
+
+    sse2 = LazySSE()
+    with httpx.Client(
+        base_url="http://127.0.0.1",
+        transport=httpx.MockTransport(lambda _req: httpx.Response(200, stream=sse2)),
+    ) as model._client:
+        stream2 = model.chat(messages, {"stream": True})
+        c1 = next(stream2)
+        assert c1["choices"][0]["delta"]["content"] == "A"
+        assert sse2.yielded == ["A"]
+        sse2.allow_second = True
+        c2 = next(stream2)
+        assert c2["choices"][0]["delta"]["content"] == "B"
+        end = next(stream2)
+        assert end["choices"][0]["finish_reason"] == "stop"
+        assert sse2.closed
+
+
 def test_ggml_server_config_and_backend_resolution(gguf_snapshot, monkeypatch):
     monkeypatch.setenv(GGMLZonos3SmallModel.server_path_env, sys.executable)
     monkeypatch.setattr(

@@ -370,6 +370,22 @@ class SGLangOmniZonos3SmallModel(Zonos3SmallModel):
                 raise InvalidModelRequestError(str(exc)) from exc
             raise
 
+    def _validate_engine_chat_request(
+        self,
+        messages: List[Dict[str, Any]],
+        *,
+        task: str,
+        options: Dict[str, Any],
+        stream: bool,
+    ) -> None:
+        for message in messages:
+            role = message["role"]
+            if role in {"system", "developer"}:
+                raise InvalidModelRequestError(
+                    f"ZONOS3-Small SGLang-Omni chat does not support {role!r} messages; "
+                    "only 'user' and 'assistant' roles are supported."
+                )
+
     def _chat(
         self,
         messages: List[Dict[str, Any]],
@@ -380,11 +396,12 @@ class SGLangOmniZonos3SmallModel(Zonos3SmallModel):
     ) -> str:
         from sglang_omni.proto import OmniRequest
 
+        self._validate_engine_chat_request(
+            messages, task=task, options=options, stream=stream
+        )
         runner, loop = self._runtime()
         wire_messages: List[Dict[str, Any]] = []
         for message in messages:
-            if message["role"] in {"system", "developer"}:
-                continue
             content: List[Dict[str, Any]] = []
             for part in message["parts"]:
                 if part["type"] == "audio":

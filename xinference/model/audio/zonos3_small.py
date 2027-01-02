@@ -549,6 +549,16 @@ class Zonos3SmallModel:
     ) -> str:
         raise NotImplementedError
 
+    def _validate_engine_chat_request(
+        self,
+        messages: List[Dict[str, Any]],
+        *,
+        task: str,
+        options: Dict[str, Any],
+        stream: bool,
+    ) -> None:
+        pass
+
     def _chat(
         self,
         messages: List[Dict[str, Any]],
@@ -842,42 +852,82 @@ class Zonos3SmallModel:
         parsed = _parse_chat_messages(messages)
         if not self.supports_chat:
             return self._chat(parsed, task=task, options=options, stream=stream)
+        self._validate_engine_chat_request(
+            parsed, task=task, options=options, stream=stream
+        )
 
-        # Decode any inline audio parts to temp WAV files for uniform backend consumption.
+        # Decode inline audio eagerly so invalid inputs fail before streaming begins.
+        decoded_messages: List[Dict[str, Any]] = []
+        for message in parsed:
+            decoded_parts: List[Dict[str, Any]] = []
+            for part in message["parts"]:
+                if part["type"] == "audio":
+                    decoded = _decode_audio_bytes(
+                        part["audio_bytes"],
+                        max_seconds=MAX_INPUT_AUDIO_SECONDS,
+                        error_label="input_audio",
+                    )
+                    decoded_parts.append(
+                        {
+                            "type": "audio",
+                            "decoded": decoded,
+                            "audio_bytes": part["audio_bytes"],
+                            "format": part["format"],
+                        }
+                    )
+                else:
+                    decoded_parts.append(part)
+            decoded_messages.append({"role": message["role"], "parts": decoded_parts})
+
+        if stream:
+            return self._stream_chat(decoded_messages, task=task, options=options)
+
         with ExitStack() as stack:
-            prepared_messages: List[Dict[str, Any]] = []
-            for message in parsed:
-                prepared_parts = []
-                for part in message["parts"]:
-                    if part["type"] == "audio":
-                        decoded = _decode_audio_bytes(
-                            part["audio_bytes"],
-                            max_seconds=MAX_INPUT_AUDIO_SECONDS,
-                            error_label="input_audio",
-                        )
-                        wav_path = stack.enter_context(_reference_file(decoded))
-                        prepared_parts.append(
-                            {
-                                "type": "audio",
-                                "audio_path": wav_path,
-                                "audio_array": decoded[0],
-                                "sample_rate": decoded[1],
-                                "audio_bytes": part["audio_bytes"],
-                                "format": part["format"],
-                            }
-                        )
-                    else:
-                        prepared_parts.append(part)
-                prepared_messages.append(
-                    {"role": message["role"], "parts": prepared_parts}
-                )
+            prepared_messages = self._materialize_chat_messages(decoded_messages, stack)
             result = self._chat(
-                prepared_messages, task=task, options=options, stream=stream
+                prepared_messages, task=task, options=options, stream=False
             )
-            if stream:
-                # Materialize chunks while temp audio files remain open if needed.
-                if isinstance(result, str):
-                    return _make_chat_stream(self._model_uid, iter([result]))
-                chunks = list(result)
-                return _make_chat_stream(self._model_uid, iter(chunks))
             return _make_chat_completion(self._model_uid, str(result))
+
+    @staticmethod
+    def _materialize_chat_messages(
+        decoded_messages: List[Dict[str, Any]], stack: ExitStack
+    ) -> List[Dict[str, Any]]:
+        prepared_messages: List[Dict[str, Any]] = []
+        for message in decoded_messages:
+            prepared_parts: List[Dict[str, Any]] = []
+            for part in message["parts"]:
+                if part["type"] == "audio":
+                    decoded = part["decoded"]
+                    wav_path = stack.enter_context(_reference_file(decoded))
+                    prepared_parts.append(
+                        {
+                            "type": "audio",
+                            "audio_path": wav_path,
+                            "audio_array": decoded[0],
+                            "sample_rate": decoded[1],
+                            "audio_bytes": part["audio_bytes"],
+                            "format": part["format"],
+                        }
+                    )
+                else:
+                    prepared_parts.append(part)
+            prepared_messages.append({"role": message["role"], "parts": prepared_parts})
+        return prepared_messages
+
+    def _stream_chat(
+        self,
+        decoded_messages: List[Dict[str, Any]],
+        *,
+        task: str,
+        options: Dict[str, Any],
+    ) -> Generator[Dict[str, Any], None, None]:
+        with ExitStack() as stack:
+            prepared_messages = self._materialize_chat_messages(decoded_messages, stack)
+            result = self._chat(
+                prepared_messages, task=task, options=options, stream=True
+            )
+            chunks: Iterator[str] = (
+                iter([result]) if isinstance(result, str) else result
+            )
+            yield from _make_chat_stream(self._model_uid, chunks)

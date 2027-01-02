@@ -643,3 +643,77 @@ def test_validate_asr_and_chat_errors(tmp_path):
                 }
             ]
         )
+
+
+def test_chat_stream_is_lazy_and_early_close_releases_stream_and_temp_files(tmp_path):
+    wav = _make_wav_bytes(441)
+    b64 = base64.b64encode(wav).decode("ascii")
+    messages = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "input_audio", "input_audio": {"data": b64, "format": "wav"}},
+                {"type": "text", "text": "Describe the audio."},
+            ],
+        }
+    ]
+    spec = match_audio(MODEL, "huggingface", model_engine="transformers")
+
+    class LazyChatModel(Zonos3SmallModel):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.allow_second = False
+            self.produced = []
+            self.closed = False
+            self.audio_path = None
+
+        def _chat(self, prepared_messages, *, task, options, stream):
+            self.audio_path = prepared_messages[0]["parts"][0]["audio_path"]
+            assert self.audio_path.is_file()
+
+            def _gen():
+                try:
+                    self.produced.append("A")
+                    yield "A"
+                    assert (
+                        self.allow_second
+                    ), "second chunk consumed before caller read first"
+                    assert self.audio_path.is_file()
+                    self.produced.append("B")
+                    yield "B"
+                finally:
+                    self.closed = True
+
+            return _gen()
+
+    # Early close after reading the first chunk stops upstream and deletes temp files.
+    early = LazyChatModel("uid", str(tmp_path), spec)
+    stream = early.chat(messages, {"stream": True})
+    assert early.produced == []
+    first = next(stream)
+    assert first["choices"][0]["delta"] == {"role": "assistant", "content": "A"}
+    assert early.produced == ["A"]
+    assert early.audio_path is not None and early.audio_path.is_file()
+    assert not early.closed
+
+    stream.close()
+    assert early.closed
+    assert early.produced == ["A"]
+    assert not early.audio_path.exists()
+
+    # Full consumption waits to pull the second chunk until requested, then cleans up.
+    full = LazyChatModel("uid", str(tmp_path), spec)
+    stream = full.chat(messages, {"stream": True})
+    chunk1 = next(stream)
+    assert chunk1["choices"][0]["delta"]["content"] == "A"
+    assert full.produced == ["A"]
+    full.allow_second = True
+    chunk2 = next(stream)
+    assert chunk2["choices"][0]["delta"]["content"] == "B"
+    assert full.produced == ["A", "B"]
+    end = next(stream)
+    assert end["choices"][0]["finish_reason"] == "stop"
+    with pytest.raises(StopIteration):
+        next(stream)
+    assert full.closed
+    assert full.audio_path is not None and not full.audio_path.exists()
