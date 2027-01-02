@@ -812,6 +812,7 @@ jobs:
             xinference/model/audio/tests/test_audio8_tts.py
             xinference/model/audio/tests/test_dots_tts.py
             xinference/model/audio/tests/test_fireredasr2.py
+            xinference/model/audio/tests/test_tinyasr.py
             xinference/model/audio/tests/test_f5tts.py::test_f5tts_pcm_response_format_returns_raw_s16le
             xinference/model/audio/tests/test_f5tts_mlx.py::test_f5tts_mlx_pcm_response_format_returns_raw_s16le
             xinference/model/audio/tests/test_indextts2.py::test_indextts2_pcm_response_format_returns_raw_s16le

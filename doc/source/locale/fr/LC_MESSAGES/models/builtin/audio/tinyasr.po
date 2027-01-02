@@ -1,0 +1,48 @@
+# TinyASR translations for Xinference.
+# This file is distributed under the same license as the Xinference package.
+msgid ""
+msgstr ""
+"Project-Id-Version: Xinference\n"
+"Report-Msgid-Bugs-To: \n"
+"POT-Creation-Date: 2027-01-03 00:30+0800\n"
+"PO-Revision-Date: 2027-01-03 00:30+0800\n"
+"Last-Translator: Xinference contributors\n"
+"Language: fr\n"
+"Language-Team: fr\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Generated-By: Babel 2.19.0\n"
+
+#: ../../source/models/builtin/audio/tinyasr.rst:5
+msgid "TinyASR"
+msgstr "TinyASR"
+
+#: ../../source/models/builtin/audio/tinyasr.rst:7
+msgid "**Model Name:** TinyASR"
+msgstr "**Nom du modèle:** TinyASR"
+
+#: ../../source/models/builtin/audio/tinyasr.rst:8
+msgid "**Model Family:** tinyasr"
+msgstr "**Famille de modèles:** tinyasr"
+
+#: ../../source/models/builtin/audio/tinyasr.rst:9
+msgid "**Abilities:** ['audio2text']"
+msgstr "**Capacités:** ['audio2text']"
+
+#: ../../source/models/builtin/audio/tinyasr.rst:10
+msgid "**Multilingual:** True"
+msgstr "**Multilingue:** Oui"
+
+#: ../../source/models/builtin/audio/tinyasr.rst:13
+msgid "Specifications"
+msgstr "Spécifications"
+
+#: ../../source/models/builtin/audio/tinyasr.rst:15
+msgid "**Model ID:** TelegramMessenger/TinyASR"
+msgstr "**Identifiant du modèle:** TelegramMessenger/TinyASR"
+
+#: ../../source/models/builtin/audio/tinyasr.rst:17
+msgid "Execute the following command to launch the model::"
+msgstr "Exécutez la commande suivante pour lancer le modèle::"

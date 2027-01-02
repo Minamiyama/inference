@@ -52,6 +52,7 @@ if TYPE_CHECKING:
     from .qwen3_asr import Qwen3ASRModel
     from .qwen3_tts import Qwen3TTSModel
     from .speaker_embedding import ModelScopeSpeakerEmbeddingModel
+    from .tinyasr import TinyASRModel
     from .voxcpm import VoxCPMModel
     from .whisper import WhisperModel
     from .whisper_mlx import WhisperMLXModel
@@ -323,6 +324,7 @@ def create_audio_model_instance(
     Qwen3TTSModel,
     VoxCPMModel,
     ModelScopeSpeakerEmbeddingModel,
+    TinyASRModel,
     MLXAudioSTTModel,
     MLXAudioTTSModel,
     AudioEngineModel,
@@ -355,6 +357,7 @@ def create_audio_model_instance(
     from .qwen3_asr import Qwen3ASRModel
     from .qwen3_tts import Qwen3TTSModel
     from .speaker_embedding import ModelScopeSpeakerEmbeddingModel
+    from .tinyasr import TinyASRModel
     from .voxcpm import VoxCPMModel
     from .whisper import WhisperModel
     from .whisper_mlx import WhisperMLXModel
@@ -630,6 +633,7 @@ def create_audio_model_instance(
         Qwen3TTSModel,
         VoxCPMModel,
         ModelScopeSpeakerEmbeddingModel,
+        TinyASRModel,
         MLXAudioSTTModel,
         MLXAudioTTSModel,
     ]
@@ -710,6 +714,9 @@ def create_audio_model_instance(
         model = ModelScopeSpeakerEmbeddingModel(
             model_uid, model_path, model_spec, **kwargs
         )
+    elif model_spec.model_family == "tinyasr":
+        assert model_path is not None
+        model = TinyASRModel(model_uid, model_path, model_spec, **kwargs)
     else:
         raise Exception(f"Unsupported audio model family: {model_spec.model_family}")
     return model

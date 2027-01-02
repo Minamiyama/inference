@@ -1,0 +1,114 @@
+[
+  {
+    "version": 2,
+    "model_name": "TinyASR",
+    "model_family": "tinyasr",
+    "model_description": "TelegramMessenger/TinyASR is an ultra-lightweight INT4-quantized Zipformer/Zapformer multilingual streaming and file ASR suite covering 75 languages with tinylid language identification, Silero VAD, tinypar paragraphing, punctuation, and word-level timestamps via the official libtinyasr C API.",
+    "model_ability": [
+      "audio2text"
+    ],
+    "multilingual": true,
+    "model_lang": [
+      "en",
+      "ru",
+      "uk",
+      "es",
+      "it",
+      "pt",
+      "fr",
+      "de",
+      "pl",
+      "cs",
+      "sk",
+      "nl",
+      "sv",
+      "no",
+      "da",
+      "is",
+      "af",
+      "ro",
+      "sq",
+      "hu",
+      "fi",
+      "et",
+      "el",
+      "bg",
+      "sr",
+      "hr",
+      "bs",
+      "sl",
+      "mk",
+      "be",
+      "lt",
+      "lv",
+      "hi",
+      "mr",
+      "ur",
+      "bn",
+      "gu",
+      "pa",
+      "si",
+      "or",
+      "as",
+      "ta",
+      "te",
+      "kn",
+      "ml",
+      "zh",
+      "ja",
+      "yue",
+      "ko",
+      "ar",
+      "fa",
+      "am",
+      "ku",
+      "he",
+      "id",
+      "ms",
+      "vi",
+      "th",
+      "lo",
+      "my",
+      "km",
+      "tr",
+      "az",
+      "uz",
+      "kk",
+      "ky",
+      "tg",
+      "tk",
+      "mn",
+      "tt",
+      "ba",
+      "ka",
+      "hy"
+    ],
+    "cache_config": {
+      "allow_patterns": [
+        "models.json",
+        "models/*.tzf.gz",
+        "models/silero_vad.onnx.gz",
+        "models/tinylid.bin.gz",
+        "models/tinypar.tpar.gz"
+      ]
+    },
+    "model_src": {
+      "huggingface": {
+        "model_id": "TelegramMessenger/TinyASR",
+        "model_revision": "main"
+      },
+      "modelscope": {
+        "model_id": "TelegramMessenger/TinyASR",
+        "model_revision": "master"
+      }
+    },
+    "virtualenv": {
+      "packages": [
+        "numpy>=1.24",
+        "#system_numpy#"
+      ]
+    },
+    "updated_at": 1798905600,
+    "featured": false
+  }
+]

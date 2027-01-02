@@ -135,7 +135,9 @@ The following is a list of built-in audio models in Xinference:
    speech_campplus_sv_zh-cn_16k-common
   
    speech_campplus_sv_zh_en_16k-common_advanced
-  
+
+   tinyasr
+
    vibevoice-asr-streaming-1.5b
 
    vibevoice-asr-streaming-7b
