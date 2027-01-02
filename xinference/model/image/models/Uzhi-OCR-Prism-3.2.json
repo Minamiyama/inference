@@ -1,0 +1,40 @@
+[
+  {
+    "version": 2,
+    "model_name": "Uzhi-OCR-Prism-3.2",
+    "model_family": "ocr",
+    "model_description": "Uzhi-OCR-Prism-3.2 is a compact 1.2B (1.42B parameter) unified two-stage document parsing vision-language model for layout analysis, complex merged tables (OTSL), LaTeX formulas, chemical SMILES, and general OCR.",
+    "model_ability": ["ocr"],
+    "virtualenv": {
+      "packages": [
+        "transformers>=5.13.1,<6 ; #engine# == \"transformers\"",
+        "accelerate>=1.1.0,<2 ; #engine# == \"transformers\"",
+        "#system_torch# ; #engine# == \"transformers\"",
+        "#system_torchvision# ; #engine# == \"transformers\"",
+        "vllm>=0.23,<0.24 ; #engine# == \"vllm\"",
+        "transformers==4.57.1 ; #engine# == \"vllm\"",
+        "Pillow>=10.0.1,<=15.0",
+        "#system_numpy#"
+      ],
+      "extra_index_url": [
+        "https://download.pytorch.org/whl/cu130"
+      ],
+      "index_strategy": "unsafe-best-match"
+    },
+    "model_specs": [
+      {
+        "model_format": "pytorch",
+        "model_src": {
+          "huggingface": {
+            "model_id": "Uzhi-AI/Uzhi-OCR-Prism-3.2",
+            "model_revision": "main"
+          },
+          "modelscope": {
+            "model_id": "Uzhi-AI/Uzhi-OCR-Prism-3.2",
+            "model_revision": "master"
+          }
+        }
+      }
+    ]
+  }
+]

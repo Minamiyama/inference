@@ -34,6 +34,7 @@ from .ovisocr3 import ThreadedOvisOCR3Model
 from .paddleocr_vl import PaddleOCRVLModel
 from .teleocr import TeleOCRModel
 from .unlimited_ocr2 import UnlimitedOCR2Model
+from .uzhi_ocr import UzhiOCRLumaModel, UzhiOCRPrismModel
 
 if TYPE_CHECKING:
     from ..core import ImageModelFamilyV2
@@ -569,6 +570,30 @@ class VLLMTeleOCRModel(VLLMNaviDCOCRModel, TeleOCRModel):
     """TeleOCR uses the NaviDC architecture and vLLM adapter."""
 
 
+class VLLMUzhiOCRPrismModel(VLLMNaviDCOCRModel, UzhiOCRPrismModel):
+    """Uzhi-OCR-Prism uses the NaviDC Qwen2.5-VL/Qwen3 architecture and vLLM adapter."""
+
+    def ocr(
+        self,
+        image: PIL.Image.Image,
+        prompt: Optional[str] = None,
+        **kwargs: Any,
+    ) -> str:
+        if not isinstance(image, PIL.Image.Image):
+            raise ValueError("Input must be a PIL Image")
+        resolved_prompt = self._resolve_prompt(prompt, kwargs)
+        kwargs.pop("filter_imgtags", None)
+        max_tokens = kwargs.pop("max_tokens", None)
+        if max_tokens is not None:
+            kwargs.setdefault("max_new_tokens", max_tokens)
+        return VLLMNaviDCOCRModel.ocr(
+            self,
+            image,
+            prompt=resolved_prompt,
+            **kwargs,
+        )
+
+
 class VLLMOvisOCR2Model(OvisOCR2Model):
     required_libs = ("vllm",)
 
@@ -643,7 +668,7 @@ class VLLMOvisOCR2Model(OvisOCR2Model):
 class VLLMOvisOCR3Model(ThreadedOvisOCR3Model):
     required_libs = ("vllm",)
 
-    def load(self) -> None:
+    def _vllm_load_kwargs(self) -> Dict[str, Any]:
         vllm_kwargs = _sanitize_vllm_kwargs(self._kwargs)
         # These are processor arguments rather than EngineArgs.
         vllm_kwargs.pop("min_pixels", None)
@@ -651,6 +676,10 @@ class VLLMOvisOCR3Model(ThreadedOvisOCR3Model):
         vllm_kwargs.setdefault("gpu_memory_utilization", 0.8)
         vllm_kwargs.setdefault("gdn_prefill_backend", "triton")
         vllm_kwargs.setdefault("limit_mm_per_prompt", {"image": 1})
+        return vllm_kwargs
+
+    def load(self) -> None:
+        vllm_kwargs = self._vllm_load_kwargs()
         self._model = self._run_on_engine_thread(
             _load_vllm_model, self._model_path, vllm_kwargs
         )
@@ -707,6 +736,35 @@ class VLLMOvisOCR3Model(ThreadedOvisOCR3Model):
         )
         text = outputs[0].outputs[0].text if outputs and outputs[0].outputs else ""
         return self._process_output(text, normalized_prompt, filter_imgtags)
+
+
+class VLLMUzhiOCRLumaModel(VLLMOvisOCR3Model, UzhiOCRLumaModel):
+    """Uzhi-OCR-Luma shares the Qwen3.5 / OvisOCR3 vLLM serving path."""
+
+    def _vllm_load_kwargs(self) -> Dict[str, Any]:
+        vllm_kwargs = super()._vllm_load_kwargs()
+        vllm_kwargs.setdefault("max_model_len", 32768)
+        if "limit_mm_per_prompt" not in self._kwargs:
+            vllm_kwargs["limit_mm_per_prompt"] = {"image": 1, "video": 0}
+        return vllm_kwargs
+
+    def ocr(
+        self,
+        image: PIL.Image.Image,
+        prompt: Optional[str] = None,
+        filter_imgtags: bool = True,
+        **kwargs: Any,
+    ) -> str:
+        if not isinstance(image, PIL.Image.Image):
+            raise ValueError("Input must be a PIL Image")
+        resolved_prompt = self._resolve_prompt(prompt, kwargs)
+        return VLLMOvisOCR3Model.ocr(
+            self,
+            image,
+            prompt=resolved_prompt,
+            filter_imgtags=filter_imgtags,
+            **kwargs,
+        )
 
 
 class VLLMPaddleOCRVLModel(PaddleOCRVLModel):

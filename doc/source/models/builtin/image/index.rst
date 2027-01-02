@@ -168,7 +168,17 @@ The following is a list of built-in image models in Xinference:
    unlimited-ocr
 
    unlimited-ocr-2
-  
+
+   uzhi-ocr-luma-3.1
+
+   uzhi-ocr-luma-3.2
+
+   uzhi-ocr-luma-3.2.3
+
+   uzhi-ocr-luma-3.3
+
+   uzhi-ocr-prism-3.2
+
    xiaomi-ocr-0
 
    z-image

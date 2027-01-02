@@ -34,10 +34,12 @@ from .sglang import (
     SGLangLightOnOCR3Model,
     SGLangOvisOCR3Model,
     SGLangUnlimitedOCR2Model,
+    SGLangUzhiOCRLumaModel,
 )
 from .teleocr import LlamaCppTeleOCRModel, TeleOCRModel
 from .unlimited_ocr import UnlimitedOCRModel
 from .unlimited_ocr2 import UnlimitedOCR2Model
+from .uzhi_ocr import UzhiOCRLumaModel, UzhiOCRPrismModel
 from .vllm import (
     VLLMDeepSeekOCRModel,
     VLLMGotOCR2Model,
@@ -50,6 +52,8 @@ from .vllm import (
     VLLMPaddleOCRVLModel,
     VLLMTeleOCRModel,
     VLLMUnlimitedOCR2Model,
+    VLLMUzhiOCRLumaModel,
+    VLLMUzhiOCRPrismModel,
 )
 from .xiaomi_ocr import XiaomiOCRModel
 
@@ -78,6 +82,8 @@ __all__ = [
     "LlamaCppTeleOCRModel",
     "UnlimitedOCRModel",
     "UnlimitedOCR2Model",
+    "UzhiOCRLumaModel",
+    "UzhiOCRPrismModel",
     "XiaomiOCRModel",
 ]
 
@@ -101,6 +107,8 @@ def register_builtin_ocr_engines() -> None:
         TeleOCRModel,
         UnlimitedOCRModel,
         UnlimitedOCR2Model,
+        UzhiOCRLumaModel,
+        UzhiOCRPrismModel,
         XiaomiOCRModel,
     ]
     SUPPORTED_ENGINES["vllm"] = [
@@ -115,6 +123,8 @@ def register_builtin_ocr_engines() -> None:
         VLLMPaddleOCRVLModel,
         VLLMTeleOCRModel,
         VLLMUnlimitedOCR2Model,
+        VLLMUzhiOCRLumaModel,
+        VLLMUzhiOCRPrismModel,
     ]
     SUPPORTED_ENGINES["llama.cpp"] = [
         LlamaCppTeleOCRModel,
@@ -126,6 +136,7 @@ def register_builtin_ocr_engines() -> None:
         SGLangMiniCPMOCRModel,
         SGLangLightOnOCR3Model,
         SGLangUnlimitedOCR2Model,
+        SGLangUzhiOCRLumaModel,
     ]
     SUPPORTED_ENGINES["mlx"] = [MLXDeepSeekOCRModel]
     SUPPORTED_ENGINES["onnxruntime"] = [OCRiaNanoModel]

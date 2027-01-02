@@ -28,6 +28,7 @@ from ...utils import allow_trust_remote_code
 from .lighton_ocr3 import ThreadedLightOnOCR3Model
 from .ovisocr3 import ThreadedOvisOCR3Model
 from .unlimited_ocr2 import UnlimitedOCR2Model
+from .uzhi_ocr import UzhiOCRLumaModel
 
 if TYPE_CHECKING:
     from ..core import ImageModelFamilyV2
@@ -191,6 +192,28 @@ class SGLangOvisOCR3Model(ThreadedOvisOCR3Model):
             sampling_params=sampling_params,
         )
         return self._process_output(output["text"], normalized_prompt, filter_imgtags)
+
+
+class SGLangUzhiOCRLumaModel(SGLangOvisOCR3Model, UzhiOCRLumaModel):
+    """Uzhi-OCR-Luma shares the Qwen3.5 / OvisOCR3 SGLang serving path."""
+
+    def ocr(
+        self,
+        image: PIL.Image.Image,
+        prompt: Optional[str] = None,
+        filter_imgtags: bool = True,
+        **kwargs: Any,
+    ) -> str:
+        if not isinstance(image, PIL.Image.Image):
+            raise ValueError("Input must be a PIL Image")
+        resolved_prompt = self._resolve_prompt(prompt, kwargs)
+        return SGLangOvisOCR3Model.ocr(
+            self,
+            image,
+            prompt=resolved_prompt,
+            filter_imgtags=filter_imgtags,
+            **kwargs,
+        )
 
 
 class SGLangUnlimitedOCR2Model(UnlimitedOCR2Model):

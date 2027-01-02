@@ -1,0 +1,38 @@
+[
+  {
+    "version": 2,
+    "model_name": "Uzhi-OCR-Luma-3.3",
+    "model_family": "ocr",
+    "model_description": "Uzhi-OCR-Luma-3.3 is a compact 0.85B document parsing vision-language model (Qwen3.5 architecture) trained natively for raw-image physical-capture robustness and canonical document parsing.",
+    "model_ability": ["ocr"],
+    "virtualenv": {
+      "packages": [
+        "transformers>=5.13.1,<6 ; #engine# == \"transformers\"",
+        "accelerate>=1.1.0,<2 ; #engine# == \"transformers\"",
+        "#system_torch# ; #engine# == \"transformers\"",
+        "#system_torchvision# ; #engine# == \"transformers\"",
+        "vllm>=0.23,<0.24 ; #engine# == \"vllm\"",
+        "transformers>=5.13.1,<6 ; #engine# == \"vllm\"",
+        "sglang>=0.5.13,<0.5.14 ; #engine# == \"sglang\"",
+        "flash-attn-4==4.0.0b9 ; #engine# == \"sglang\"",
+        "Pillow>=10.0.1,<=15.0",
+        "#system_numpy#"
+      ],
+      "extra_index_url": [
+        "https://download.pytorch.org/whl/cu130"
+      ],
+      "index_strategy": "unsafe-best-match"
+    },
+    "model_specs": [
+      {
+        "model_format": "pytorch",
+        "model_src": {
+          "huggingface": {
+            "model_id": "Uzhi-AI/Uzhi-OCR-Luma-3.3",
+            "model_revision": "main"
+          }
+        }
+      }
+    ]
+  }
+]
